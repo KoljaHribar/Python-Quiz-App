@@ -33,22 +33,55 @@ SALT_LEN = 16
 
 def _load_or_create_fernet() -> Fernet:
     if KEY_PATH.exists():
-        key = KEY_PATH.read_bytes().strip()
+        try:
+            key = KEY_PATH.read_bytes().strip()
+        except OSError as e:
+            print(
+                f"Could not read crypto key file ({e}). Generating a new key.",
+                file=sys.stderr,
+            )
+            key = b""
         if not key:
             key = Fernet.generate_key()
-            KEY_PATH.write_bytes(key)
+            try:
+                KEY_PATH.write_bytes(key)
+            except OSError as e:
+                print(f"Could not write crypto key file: {e}", file=sys.stderr)
+                sys.exit(1)
             try:
                 os.chmod(KEY_PATH, 0o600)
             except OSError:
                 pass
     else:
         key = Fernet.generate_key()
-        KEY_PATH.write_bytes(key)
+        try:
+            KEY_PATH.write_bytes(key)
+        except OSError as e:
+            print(f"Could not write crypto key file: {e}", file=sys.stderr)
+            sys.exit(1)
         try:
             os.chmod(KEY_PATH, 0o600)
         except OSError:
             pass
-    return Fernet(key)
+    try:
+        return Fernet(key)
+    except (ValueError, TypeError):
+        print(
+            "Crypto key file was invalid or corrupted; generating a new key. "
+            "Existing encrypted statistics cannot be read with the old key.",
+            file=sys.stderr,
+        )
+        key = Fernet.generate_key()
+        try:
+            KEY_PATH.write_bytes(key)
+        except OSError as e:
+            print(f"Could not write crypto key file: {e}", file=sys.stderr)
+            sys.exit(1)
+        try:
+            os.chmod(KEY_PATH, 0o600)
+        except OSError:
+            pass
+        return Fernet(key)
 
 
 def _question_id(q: dict[str, Any]) -> str:
@@ -140,7 +173,14 @@ def login(username: str, password: str) -> User | None:
 def load_scores_blob(fernet: Fernet) -> dict[str, Any]:
     if not SCORES_PATH.exists():
         return {}
-    raw = SCORES_PATH.read_bytes()
+    try:
+        raw = SCORES_PATH.read_bytes()
+    except OSError as e:
+        print(
+            f"Could not read scores file ({e}). Starting with empty statistics.",
+            file=sys.stderr,
+        )
+        return {}
     if not raw:
         return {}
     try:
@@ -158,7 +198,11 @@ def load_scores_blob(fernet: Fernet) -> dict[str, Any]:
 def save_scores_blob(fernet: Fernet, data: dict[str, Any]) -> None:
     payload = json.dumps(data, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     token = fernet.encrypt(payload)
-    SCORES_PATH.write_bytes(token)
+    try:
+        SCORES_PATH.write_bytes(token)
+    except OSError as e:
+        print(f"Could not save scores file: {e}", file=sys.stderr)
+        sys.exit(1)
     try:
         os.chmod(SCORES_PATH, 0o600)
     except OSError:
@@ -210,11 +254,13 @@ def set_feedback(
 
 def load_questions() -> list[dict[str, Any]]:
     if not QUESTIONS_PATH.exists():
-        print(f"Question bank not found: {QUESTIONS_PATH}", file=sys.stderr)
-        sys.exit(1)
+        return []
     try:
         with open(QUESTIONS_PATH, encoding="utf-8") as f:
             doc = json.load(f)
+    except OSError as e:
+        print(f"Could not read question bank: {e}", file=sys.stderr)
+        sys.exit(1)
     except json.JSONDecodeError as e:
         print(f"Invalid questions JSON: {e}", file=sys.stderr)
         sys.exit(1)
@@ -236,6 +282,11 @@ def validate_question(q: dict[str, Any], index: int) -> str | None:
             return f"Question {index + 1}: multiple_choice needs at least 2 options"
         if q["answer"] not in opts:
             return f"Question {index + 1}: answer must be one of the options"
+        if not any(o != q["answer"] for o in opts):
+            return (
+                f"Question {index + 1}: multiple_choice needs at least one wrong option "
+                "(not identical to the correct answer) for lifelines to work"
+            )
     elif t == "true_false":
         a = str(q["answer"]).lower()
         if a not in ("true", "false"):
@@ -512,7 +563,8 @@ def main() -> None:
     questions = load_questions()
     if not questions:
         print(
-            "The question bank is empty. Add questions to questions.json and try again."
+            "The question bank is empty or missing. Add questions to questions.json "
+            "and try again."
         )
         sys.exit(1)
     for i, q in enumerate(questions):
