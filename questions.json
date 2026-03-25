@@ -1,0 +1,36 @@
+{
+    "questions": [
+        {
+            "question": "What keyword is used to define a function in Python?",
+            "type": "multiple_choice",
+            "options": ["func", "define", "def", "function"],
+            "answer": "def",
+            "category": "Python Basics"
+        },
+        {
+            "question": "A list in Python is immutable.",
+            "type": "true_false",
+            "answer": "false",
+            "category": "Data Structures"
+        },
+        {
+            "question": "What is Python named after?",
+            "type": "multiple_choice",
+            "options": ["mouse", "snake", "Kobe Bryant", "crocodile"],
+            "answer": "snake",
+            "category": "Python Basics"
+        },
+        {
+            "question": "Is every Pyhton tuple a dictionary at the same time?",
+            "type": "true_false",
+            "answer": "false",
+            "category": "Data Structures"
+        },
+        {
+            "question": "What built-in function returns the number of items in a list?",
+            "type": "short_answer",
+            "answer": "len",
+            "category": "Python Basics"
+        }
+    ]
+}
